@@ -214,16 +214,23 @@ func parseLesson(card *goquery.Selection, date time.Time) (schedule.Lesson, erro
 			return lesson, fmt.Errorf("empty subgroup")
 		}
 	}
+	lesson.Teachers, lesson.Rooms, err = parsePeopleAndRooms(right)
+	return lesson, err
+}
+
+func parsePeopleAndRooms(right *goquery.Selection) ([]string, []schedule.Room, error) {
+	teachers := []string{}
+	rooms := []schedule.Room{}
 	for _, span := range right.ChildrenFiltered("span").EachIter() {
 		cloned := span.Clone()
 		cloned.Find("br").ReplaceWithHtml(";")
 		for _, name := range strings.Split(cloned.Text(), ";") {
 			if name = clean(name); name != "" {
-				lesson.Teachers = append(lesson.Teachers, name)
+				teachers = append(teachers, name)
 			}
 		}
 	}
-	sort.Strings(lesson.Teachers)
+	sort.Strings(teachers)
 	for _, roomNode := range right.ChildrenFiltered(".aud-info-wrap").EachIter() {
 		room := schedule.Room{}
 		for _, field := range roomNode.Find(".aud-popup").ChildrenFiltered("p").EachIter() {
@@ -240,28 +247,28 @@ func parseLesson(card *goquery.Selection, date time.Time) (schedule.Lesson, erro
 		}
 		links := roomNode.Find(".aud-popup a[href]")
 		if links.Length() > 1 {
-			return lesson, fmt.Errorf("multiple room map links")
+			return nil, nil, fmt.Errorf("multiple room map links")
 		}
 		if links.Length() == 1 {
 			raw := strings.TrimSpace(links.AttrOr("href", ""))
 			parsed, err := url.Parse(raw)
 			if err != nil || parsed.Scheme != "https" || parsed.Hostname() != "map.miigaik.ru" || parsed.User != nil {
-				return lesson, fmt.Errorf("invalid room map link")
+				return nil, nil, fmt.Errorf("invalid room map link")
 			}
 			room.MapURL = parsed.String()
 		}
 		if room.Name != "" || room.Building != "" {
-			lesson.Rooms = append(lesson.Rooms, room)
+			rooms = append(rooms, room)
 		}
 	}
-	sort.Slice(lesson.Rooms, func(i, j int) bool {
-		a, b := lesson.Rooms[i], lesson.Rooms[j]
+	sort.Slice(rooms, func(i, j int) bool {
+		a, b := rooms[i], rooms[j]
 		if a.Building != b.Building {
 			return a.Building < b.Building
 		}
 		return a.Name < b.Name
 	})
-	return lesson, nil
+	return teachers, rooms, nil
 }
 
 func clean(value string) string { return strings.Join(strings.Fields(value), " ") }

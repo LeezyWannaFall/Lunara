@@ -144,31 +144,72 @@ func ParseExams(reader io.Reader, groupID int64, calendar schedule.Calendar) (sc
 		return schedule.ExamSchedule{}, fmt.Errorf("%w: missing exam days", ErrUnexpectedPage)
 	}
 	for _, day := range days.EachIter() {
-		date, e := time.ParseInLocation("02.01.2006", clean(day.Find(".weekday-block span").First().Text()), calendar.Location)
-		if e != nil {
-			return schedule.ExamSchedule{}, fmt.Errorf("%w: invalid exam date", ErrUnexpectedPage)
+		header := day.ChildrenFiltered(".weekday-block")
+		if header.Length() != 1 || header.ChildrenFiltered("h3").Length() != 1 || header.ChildrenFiltered("span").Length() != 1 {
+			return schedule.ExamSchedule{}, fmt.Errorf("%w: invalid exam date heading", ErrUnexpectedPage)
+		}
+		heading := clean(header.ChildrenFiltered("h3").Text())
+		detail := clean(header.ChildrenFiltered("span").Text())
+		date, dateErr := time.ParseInLocation("02.01.2006", heading, calendar.Location)
+		modern := dateErr == nil
+		var start int
+		if modern {
+			start, err = parseTime(detail)
+		} else {
+			date, err = time.ParseInLocation("02.01.2006", detail, calendar.Location)
+		}
+		if err != nil {
+			return schedule.ExamSchedule{}, fmt.Errorf("%w: invalid exam date or start time: %v", ErrUnexpectedPage, err)
 		}
 		cards := day.ChildrenFiltered(".lesson-block")
 		if cards.Length() == 0 {
 			return schedule.ExamSchedule{}, fmt.Errorf("%w: exam day is empty", ErrUnexpectedPage)
 		}
 		for _, card := range cards.EachIter() {
-			lesson, e := parseLesson(card, date)
-			if e != nil {
-				return schedule.ExamSchedule{}, fmt.Errorf("%w: %v", ErrUnexpectedPage, e)
+			exam, err := parseExamCard(card, date, start, modern)
+			if err != nil {
+				return schedule.ExamSchedule{}, fmt.Errorf("%w: %v", ErrUnexpectedPage, err)
 			}
-			result.Exams = append(result.Exams, schedule.Exam{Date: date, StartMinute: lesson.StartMinute, Subject: lesson.Subject, Kind: func() string {
-				if lesson.RawType != "" {
-					return lesson.RawType
-				}
-				return string(lesson.Type)
-			}(), Teachers: lesson.Teachers, Rooms: lesson.Rooms})
+			result.Exams = append(result.Exams, exam)
 		}
 	}
 	if len(result.Exams) != doc.Find("#exam-schedule-results .lesson-block").Length() {
 		return schedule.ExamSchedule{}, fmt.Errorf("%w: unparsed exams", ErrUnexpectedPage)
 	}
 	return fingerprintExams(result), nil
+}
+
+func parseExamCard(card *goquery.Selection, date time.Time, start int, modern bool) (schedule.Exam, error) {
+	if !modern {
+		lesson, err := parseLesson(card, date)
+		if err != nil {
+			return schedule.Exam{}, err
+		}
+		kind := lesson.RawType
+		if kind == "" {
+			kind = string(lesson.Type)
+		}
+		return schedule.Exam{Date: date, StartMinute: lesson.StartMinute, Subject: lesson.Subject, Kind: kind, Teachers: lesson.Teachers, Rooms: lesson.Rooms}, nil
+	}
+
+	// The exam page carries the date and start time in the heading, with no end time.
+	left, right := card.ChildrenFiltered(".lesson-left"), card.ChildrenFiltered(".lesson-right")
+	subjectNode := left.ChildrenFiltered("h4")
+	subject := clean(subjectNode.Text())
+	if left.Length() != 1 || right.Length() != 1 || subjectNode.Length() != 1 || subject == "" {
+		return schedule.Exam{}, fmt.Errorf("invalid exam card")
+	}
+	teachers, rooms, err := parsePeopleAndRooms(right)
+	if err != nil {
+		return schedule.Exam{}, err
+	}
+	for i := range rooms {
+		rooms[i].Name = clean(strings.TrimPrefix(rooms[i].Name, "Ауд. "))
+	}
+	return schedule.Exam{
+		Date: date, StartMinute: start, Subject: subject,
+		Kind: clean(left.ChildrenFiltered("p").First().Text()), Teachers: teachers, Rooms: rooms,
+	}, nil
 }
 
 func fingerprintExams(result schedule.ExamSchedule) schedule.ExamSchedule {
