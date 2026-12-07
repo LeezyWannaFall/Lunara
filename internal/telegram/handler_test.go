@@ -141,7 +141,8 @@ func TestExamsPublishedAndUnpublished(t *testing.T) {
 	published := schedule.ExamSchedule{GroupID: 1306, Status: schedule.Published, CheckedAt: time.Now(), Exams: []schedule.Exam{{Date: time.Date(2026, 1, 12, 0, 0, 0, 0, loc), StartMinute: 600, Subject: "Math <exam>", Kind: "Экзамен", Teachers: []string{"A & B"}}}}
 	h.exams = fakeRepo{examSchedule: &published}
 	messages, err := h.Handle(context.Background(), "/exams", "bot")
-	if err != nil || !strings.Contains(messages[0], "Math &lt;exam&gt;") || !strings.Contains(messages[0], "A &amp; B") {
+	want := "📅 <b>Понедельник, 12 января 2026</b>\n<blockquote expandable>⏰ <b>10:00 · Экзамен</b>\n📚 Math &lt;exam&gt;\n👤 A &amp; B</blockquote>"
+	if err != nil || len(messages) != 1 || !strings.Contains(messages[0], want) {
 		t.Fatalf("unexpected published exams: %v %v", messages, err)
 	}
 	unpublished := schedule.ExamSchedule{GroupID: 1306, Status: schedule.Unpublished, CheckedAt: time.Now(), Exams: []schedule.Exam{}}

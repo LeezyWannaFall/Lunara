@@ -108,8 +108,9 @@ func (h *Handler) examSchedule(ctx context.Context) ([]string, error) {
 	result := []string{}
 	current := header
 	for _, exam := range value.Exams {
-		block := "\n\n" + formatExam(exam)
-		if len([]rune(current+block)) > 4096 {
+		date := fmt.Sprintf("📅 <b>%s, %s</b>", weekdayTitle(exam.Date), humanDate(exam.Date))
+		block := "\n\n" + date + "\n" + expandableQuote(formatExam(exam))
+		if MessageLength(current+block) > 4096 {
 			result = append(result, current)
 			current = header + " (продолжение)" + block
 		} else {
@@ -135,20 +136,17 @@ func (h *Handler) ReminderNextWeek(ctx context.Context, now time.Time) ([]string
 }
 
 func formatExam(exam schedule.Exam) string {
-	line := fmt.Sprintf("📅 <b>%s, %s</b>\n⏰ <b>%s</b>\n📚 %s", weekdayTitle(exam.Date), humanDate(exam.Date), minute(exam.StartMinute), html.EscapeString(exam.Subject))
-	meta := []string{}
-	if exam.Kind != "" {
-		meta = append(meta, "📝 "+html.EscapeString(clip(exam.Kind, 60)))
+	kind := exam.Kind
+	if kind == "" {
+		kind = "Экзамен"
 	}
+	line := fmt.Sprintf("⏰ <b>%s · %s</b>\n📚 %s", minute(exam.StartMinute), html.EscapeString(clip(kind, 60)), html.EscapeString(exam.Subject))
+	var meta []string
 	if len(exam.Teachers) > 0 {
-		meta = append(meta, "👤 "+html.EscapeString(strings.Join(exam.Teachers, ", ")))
+		meta = append(meta, "👤 "+formatTeachers(exam.Teachers))
 	}
 	if len(exam.Rooms) > 0 {
-		rooms := make([]string, 0, len(exam.Rooms))
-		for _, room := range exam.Rooms {
-			rooms = append(rooms, formatRoom(room))
-		}
-		meta = append(meta, "📍 "+strings.Join(rooms, ", "))
+		meta = append(meta, "📍 "+formatRooms(exam.Rooms))
 	}
 	if len(meta) > 0 {
 		return line + "\n" + strings.Join(meta, "\n")
